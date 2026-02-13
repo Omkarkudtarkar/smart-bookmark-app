@@ -1,65 +1,220 @@
-import Image from "next/image";
+"use client";
+
+import { useEffect, useState } from "react";
+import { createClient } from "@supabase/supabase-js";
+
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+);
+
+type Bookmark = {
+  id: string;
+  url: string;
+  title: string;
+  created_at: string;
+};
 
 export default function Home() {
+  const [user, setUser] = useState<any>(null);
+  const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
+  const [title, setTitle] = useState("");
+  const [url, setUrl] = useState("");
+
+  // 🔹 Check Session
+  useEffect(() => {
+    const getSession = async () => {
+      const { data } = await supabase.auth.getSession();
+      setUser(data.session?.user ?? null);
+    };
+
+    getSession();
+
+    const { data: listener } = supabase.auth.onAuthStateChange(
+      (_event, session) => {
+        setUser(session?.user ?? null);
+      }
+    );
+
+    return () => {
+      listener.subscription.unsubscribe();
+    };
+  }, []);
+
+  // 🔹 Fetch Bookmarks
+  const fetchBookmarks = async () => {
+    const { data, error } = await supabase
+      .from("bookmarks")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    if (!error && data) {
+      setBookmarks(data);
+    }
+  };
+
+  useEffect(() => {
+    if (user) {
+      fetchBookmarks();
+    } else {
+      setBookmarks([]);
+    }
+  }, [user]);
+
+  // 🔹 Google Login
+  const handleLogin = async () => {
+    await supabase.auth.signInWithOAuth({
+      provider: "google",
+    });
+  };
+
+  // 🔹 Logout
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
+  };
+
+  // 🔹 Add Bookmark
+  const addBookmark = async () => {
+    if (!user) {
+      alert("Please login first");
+      return;
+    }
+
+    if (!title || !url) {
+      alert("Fill all fields");
+      return;
+    }
+
+    const { error } = await supabase.from("bookmarks").insert([
+      {
+        title,
+        url,
+        user_id: user.id, // 🔥 Required for RLS
+      },
+    ]);
+
+    if (error) {
+      alert(error.message);
+    } else {
+      setTitle("");
+      setUrl("");
+      fetchBookmarks();
+    }
+  };
+
+  // 🔹 Delete Bookmark
+  const deleteBookmark = async (id: string) => {
+    await supabase.from("bookmarks").delete().eq("id", id);
+    fetchBookmarks();
+  };
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+    <div style={{ padding: "40px", maxWidth: "600px", margin: "auto" }}>
+      <h1 style={{ fontSize: "28px", marginBottom: "20px" }}>
+        Bookmark Portal
+      </h1>
+
+      {/* If Not Logged In */}
+      {!user && (
+        <button
+          onClick={handleLogin}
+          style={{
+            padding: "10px 15px",
+            backgroundColor: "black",
+            color: "white",
+            border: "none",
+            cursor: "pointer",
+          }}
+        >
+          Login with Google
+        </button>
+      )}
+
+      {/* If Logged In */}
+      {user && (
+        <>
+          <p>Welcome, {user.email}</p>
+
+          <button
+            onClick={handleLogout}
+            style={{
+              marginBottom: "20px",
+              padding: "6px 10px",
+              backgroundColor: "red",
+              color: "white",
+              border: "none",
+              cursor: "pointer",
+            }}
           >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+            Logout
+          </button>
+
+          {/* Add Form */}
+          <input
+            type="text"
+            placeholder="Bookmark Title"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            style={{ width: "100%", padding: "8px", marginBottom: "10px" }}
+          />
+
+          <input
+            type="text"
+            placeholder="Bookmark URL"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            style={{ width: "100%", padding: "8px", marginBottom: "10px" }}
+          />
+
+          <button
+            onClick={addBookmark}
+            style={{
+              width: "100%",
+              padding: "10px",
+              backgroundColor: "#4f46e5",
+              color: "white",
+              border: "none",
+              cursor: "pointer",
+              marginBottom: "20px",
+            }}
           >
-            Documentation
-          </a>
-        </div>
-      </main>
+            Add Bookmark
+          </button>
+
+          {/* Bookmark List */}
+          {bookmarks.length === 0 && <p>No bookmarks yet.</p>}
+
+          {bookmarks.map((b) => (
+            <div
+              key={b.id}
+              style={{
+                border: "1px solid #ddd",
+                padding: "10px",
+                marginBottom: "10px",
+                borderRadius: "6px",
+              }}
+            >
+              <h3>{b.title}</h3>
+              <a href={b.url} target="_blank">
+                {b.url}
+              </a>
+              <br />
+              <button
+                onClick={() => deleteBookmark(b.id)}
+                style={{
+                  marginTop: "8px",
+                  backgroundColor: "red",
+                  color: "white",
+                  border: "none",
+                  padding: "5px 10px",
+                }}
+              >
+                Delete
+              </button>
+            </div>
+          ))}
+        </>
+      )}
     </div>
   );
 }
